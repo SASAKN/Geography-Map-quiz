@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>地名マッチング・世界地図クイズ</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;color:#172033;background:#f3f6fb}
+*{box-sizing:border-box}body{margin:0}.app{max-width:1100px;margin:auto;padding:18px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+h1{font-size:clamp(20px,4vw,29px);margin:0} .sub{color:#64748b;font-size:13px;margin-top:5px}
+.panel{background:white;border:1px solid #e1e7f0;border-radius:16px;padding:15px;box-shadow:0 4px 18px #18345b0a}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+button,select{font:inherit;border:1px solid #cbd5e1;border-radius:10px;padding:10px 13px;background:white;color:#172033;cursor:pointer}
+button.primary{background:#2457d6;color:white;border-color:#2457d6}button:disabled{opacity:.45;cursor:not-allowed}
+button.active{background:#e8efff;border-color:#2457d6;color:#1745b4}
+.layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);gap:14px}
+#map{height:570px;border-radius:12px;background:#dce7ef;z-index:1}
+.question{font-size:23px;font-weight:750;margin:8px 0 4px;line-height:1.5}.muted{color:#64748b;font-size:13px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+.choice{min-height:52px;text-align:left;font-weight:650}.choice.correct{background:#dcfce7;border-color:#16a34a}.choice.wrong{background:#fee2e2;border-color:#dc2626}
+.status{min-height:48px;margin-top:12px;padding:11px;border-radius:10px;background:#f1f5f9;line-height:1.6}
+.stats{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.stat{background:#f1f5f9;border-radius:10px;padding:8px 12px;font-size:13px}
+.progress{height:7px;background:#e2e8f0;border-radius:20px;overflow:hidden;margin:12px 0}.bar{height:100%;background:#315ed8;width:0%;transition:width .2s}
+.tag{display:inline-block;font-size:12px;background:#edf2ff;color:#3154a5;border-radius:20px;padding:4px 9px}
+#mapHint{font-size:13px;color:#64748b;margin:9px 0}
+.list{max-height:210px;overflow:auto;line-height:1.9;font-size:13px}.list span{display:inline-block;background:#f1f5f9;margin:2px;padding:2px 7px;border-radius:6px}
+footer{color:#64748b;font-size:12px;margin:14px 2px}
+@media(max-width:760px){.layout{grid-template-columns:1fr}#map{height:440px}.app{padding:12px}.choices{grid-template-columns:1fr 1fr}}
+</style></head><body><main class="app">
+<header><div><h1>世界地図・地名マッチング</h1><div class="sub">地名と場所を一致させる試験対策クイズ</div></div><span class="tag" id="totalTag">全56地点</span></header>
+<div class="panel">
+<div class="controls">
+<button id="modeMap" class="active">地名 → 地図</button><button id="modeName">地図 → 地名</button>
+<select id="region"><option value="すべて">すべての地域</option><option>北アメリカ</option><option>カリブ海</option><option>ロシア・旧ソ連</option></select>
+<button id="start" class="primary">クイズ開始 / リセット</button>
+</div>
+<div class="stats"><div class="stat">問題 <b id="count">0 / 0</b></div><div class="stat">正解 <b id="score">0</b></div><div class="stat">正答率 <b id="rate">—</b></div></div>
+<div class="progress"><div class="bar" id="bar"></div></div>
+</div>
+<div class="layout" style="margin-top:14px">
+<section class="panel"><div id="map"></div><div id="mapHint">地図を拡大・縮小して位置を確認できます。</div></section>
+<section class="panel">
+<div class="muted" id="regionLabel">出題エリア：すべて</div>
+<div class="question" id="question">「クイズ開始」を押してください</div>
+<div class="muted" id="instruction">地名の位置を地図上でクリックして回答します。</div>
+<div id="choices" class="choices"></div>
+<div class="status" id="feedback">全ての掲載地名をランダムな順番で出題します。</div>
+<div class="controls"><button id="next" class="primary" disabled>次の問題 →</button><button id="reveal">正解を表示</button></div>
+<div class="muted" style="margin:12px 0 6px">この範囲に含まれる地名</div><div class="list" id="nameList"></div>
+</section></div>
+<footer>※山脈・河川・半島・海域などは、地図上の代表地点を回答位置として設定しています。地図表示にはインターネット接続が必要です。</footer>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const places = [{"name": "シアトル", "region": "北アメリカ", "lat": 47.6062, "lon": -122.3321}, {"name": "サンフランシスコ", "region": "北アメリカ", "lat": 37.7749, "lon": -122.4194}, {"name": "サンノゼ", "region": "北アメリカ", "lat": 37.3382, "lon": -121.8863}, {"name": "ロサンゼルス", "region": "北アメリカ", "lat": 34.0522, "lon": -118.2437}, {"name": "ロッキー山脈", "region": "北アメリカ", "lat": 39.0, "lon": -106.0}, {"name": "シエラネバダ山脈", "region": "北アメリカ", "lat": 37.5, "lon": -119.5}, {"name": "カリフォルニア州", "region": "北アメリカ", "lat": 36.5, "lon": -119.5}, {"name": "テキサス州", "region": "北アメリカ", "lat": 31.0, "lon": -99.0}, {"name": "ラスベガス", "region": "北アメリカ", "lat": 36.1699, "lon": -115.1398}, {"name": "リオグランデ川", "region": "北アメリカ", "lat": 29.5, "lon": -104.0}, {"name": "コロラド川", "region": "北アメリカ", "lat": 36.0, "lon": -113.5}, {"name": "デンバー", "region": "北アメリカ", "lat": 39.7392, "lon": -104.9903}, {"name": "カンザスシティ", "region": "北アメリカ", "lat": 39.0997, "lon": -94.5786}, {"name": "プレーリー", "region": "北アメリカ", "lat": 43.0, "lon": -100.0}, {"name": "ダラス", "region": "北アメリカ", "lat": 32.7767, "lon": -96.797}, {"name": "ヒューストン", "region": "北アメリカ", "lat": 29.7604, "lon": -95.3698}, {"name": "シカゴ", "region": "北アメリカ", "lat": 41.8781, "lon": -87.6298}, {"name": "デトロイト", "region": "北アメリカ", "lat": 42.3314, "lon": -83.0458}, {"name": "セントローレンス川", "region": "北アメリカ", "lat": 45.0, "lon": -73.5}, {"name": "アパラチア山脈", "region": "北アメリカ", "lat": 38.5, "lon": -79.0}, {"name": "スペリオル湖", "region": "北アメリカ", "lat": 47.7, "lon": -87.5}, {"name": "ケンタッキー州", "region": "北アメリカ", "lat": 37.8, "lon": -85.7}, {"name": "ニューオーリンズ", "region": "北アメリカ", "lat": 29.9511, "lon": -90.0715}, {"name": "ミシシッピ川", "region": "北アメリカ", "lat": 38.0, "lon": -90.0}, {"name": "テネシー川", "region": "北アメリカ", "lat": 35.5, "lon": -87.0}, {"name": "フロリダ半島", "region": "北アメリカ", "lat": 27.8, "lon": -81.7}, {"name": "アトランタ", "region": "北アメリカ", "lat": 33.749, "lon": -84.388}, {"name": "ワシントンD.C.", "region": "北アメリカ", "lat": 38.9072, "lon": -77.0369}, {"name": "ボストン", "region": "北アメリカ", "lat": 42.3601, "lon": -71.0589}, {"name": "バンクーバー", "region": "北アメリカ", "lat": 49.2827, "lon": -123.1207}, {"name": "トロント", "region": "北アメリカ", "lat": 43.6532, "lon": -79.3832}, {"name": "モントリオール", "region": "北アメリカ", "lat": 45.5019, "lon": -73.5674}, {"name": "ハドソン湾", "region": "北アメリカ", "lat": 60.0, "lon": -85.0}, {"name": "ラブラドル半島", "region": "北アメリカ", "lat": 54.0, "lon": -62.0}, {"name": "ニューファンドランド", "region": "北アメリカ", "lat": 48.5, "lon": -56.0}, {"name": "メキシコシティ", "region": "カリブ海", "lat": 19.4326, "lon": -99.1332}, {"name": "ユカタン半島", "region": "カリブ海", "lat": 20.5, "lon": -89.0}, {"name": "カリブ海", "region": "カリブ海", "lat": 15.0, "lon": -75.0}, {"name": "キューバ", "region": "カリブ海", "lat": 21.5, "lon": -78.0}, {"name": "ジャマイカ", "region": "カリブ海", "lat": 18.1096, "lon": -77.2975}, {"name": "ハイチ", "region": "カリブ海", "lat": 19.0, "lon": -72.7}, {"name": "パナマ運河", "region": "カリブ海", "lat": 9.08, "lon": -79.68}, {"name": "プエルトリコ", "region": "カリブ海", "lat": 18.2, "lon": -66.5}, {"name": "ウラル山脈", "region": "ロシア・旧ソ連", "lat": 60.0, "lon": 60.0}, {"name": "オビ川", "region": "ロシア・旧ソ連", "lat": 60.0, "lon": 75.0}, {"name": "エニセイ川", "region": "ロシア・旧ソ連", "lat": 62.0, "lon": 89.0}, {"name": "レナ川", "region": "ロシア・旧ソ連", "lat": 63.0, "lon": 127.0}, {"name": "アムール川", "region": "ロシア・旧ソ連", "lat": 50.0, "lon": 130.0}, {"name": "ボルガ川", "region": "ロシア・旧ソ連", "lat": 55.0, "lon": 48.0}, {"name": "バイカル湖", "region": "ロシア・旧ソ連", "lat": 53.5, "lon": 108.0}, {"name": "アラル海", "region": "ロシア・旧ソ連", "lat": 45.0, "lon": 60.0}, {"name": "モスクワ", "region": "ロシア・旧ソ連", "lat": 55.7558, "lon": 37.6173}, {"name": "サンクトペテルブルク", "region": "ロシア・旧ソ連", "lat": 59.9311, "lon": 30.3609}, {"name": "ソチ", "region": "ロシア・旧ソ連", "lat": 43.6028, "lon": 39.7342}, {"name": "イルクーツク", "region": "ロシア・旧ソ連", "lat": 52.2869, "lon": 104.305}, {"name": "ウラジオストク", "region": "ロシア・旧ソ連", "lat": 43.1155, "lon": 131.8855}];
+document.getElementById('totalTag').textContent=`全${places.length}地点`;
+const map=L.map('map').setView([40,-35],2);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap'}).addTo(map);
+let mode='map',pool=[],order=[],idx=0,score=0,answered=false,current=null,marker=null,answerMarker=null,clickHandler=null;
+const $=id=>document.getElementById(id);
+function shuffle(a){return [...a].sort(()=>Math.random()-.5)}
+function setMode(m){mode=m;$('modeMap').classList.toggle('active',m==='map');$('modeName').classList.toggle('active',m==='name');$('instruction').textContent=m==='map'?'地名が示されます。地図上の位置をクリックしてください。':'地図上の地点が示されます。正しい地名を4択から選んでください。';if(pool.length)startQuiz()}
+$('modeMap').onclick=()=>setMode('map');$('modeName').onclick=()=>setMode('name');
+$('region').onchange=()=>startQuiz();$('start').onclick=()=>startQuiz();
+function startQuiz(){pool=places.filter(p=>$('region').value==='すべて'||p.region===$('region').value);order=shuffle(pool);idx=0;score=0;updateStats();$('nameList').innerHTML=pool.map(p=>`<span>${p.name}</span>`).join('');$('regionLabel').textContent='出題エリア：'+$('region').value;nextQuestion()}
+function clearMarks(){if(marker){map.removeLayer(marker);marker=null}if(answerMarker){map.removeLayer(answerMarker);answerMarker=null}}
+function nextQuestion(){if(idx>=order.length){finish();return}current=order[idx];answered=false;clearMarks();$('next').disabled=true;$('feedback').textContent='';$('choices').innerHTML='';$('count').textContent=`${idx+1} / ${order.length}`;$('question').textContent=mode==='map'?current.name:'この地点の地名は？';
+if(mode==='map'){$('instruction').textContent='地図上の位置をクリックしてください。';$('mapHint').textContent='地名の場所だと思うところをクリック！';}
+else{$('instruction').textContent='正しい地名を選んでください。';$('mapHint').textContent='地図上のマーカーが示す地点を答えてください。';marker=L.circleMarker([current.lat,current.lon],{radius:10,color:'#fff',weight:3,fillColor:'#e23b3b',fillOpacity:1}).addTo(map);map.setView([current.lat,current.lon],Math.max(map.getZoom(),4));let opts=shuffle([current,...shuffle(pool.filter(p=>p!==current)).slice(0,3)]);opts.forEach(p=>{let b=document.createElement('button');b.className='choice';b.textContent=p.name;b.onclick=()=>chooseName(p,b);$('choices').appendChild(b)})}
+if(mode==='map'){map.setView([current.lat,current.lon],Math.max(map.getZoom(),3));if(clickHandler)map.off('click',clickHandler);clickHandler=e=>checkMap(e.latlng);map.on('click',clickHandler)}
+}
+function checkMap(ll){if(answered)return;const d=map.distance(ll,[current.lat,current.lon]);const ok=d<=(current.region==='北アメリカ'||current.region==='ロシア・旧ソ連'?260000:180000);answered=true;if(clickHandler)map.off('click',clickHandler);answerMarker=L.marker([current.lat,current.lon]).addTo(map).bindPopup('正解：'+current.name).openPopup();if(ok){score++;$('feedback').textContent='正解！';}else{$('feedback').textContent=`不正解。正解は「${current.name}」です。`;}$('feedback').style.background=ok?'#dcfce7':'#fee2e2';$('next').disabled=false;updateStats()}
+function chooseName(p,b){if(answered)return;answered=true;const ok=p===current;if(ok){score++;b.classList.add('correct');$('feedback').textContent='正解！';}else{b.classList.add('wrong');[...$('choices').children].forEach(x=>{if(x.textContent===current.name)x.classList.add('correct')});$('feedback').textContent=`不正解。正解は「${current.name}」です。`;} $('feedback').style.background=ok?'#dcfce7':'#fee2e2';$('next').disabled=false;answerMarker=L.marker([current.lat,current.lon]).addTo(map).bindPopup(current.name).openPopup();updateStats()}
+function updateStats(){$('score').textContent=score;$('rate').textContent=idx?Math.round(score/idx*100)+'%':'—';$('bar').style.width=(idx/order.length*100)+'%'}
+$('next').onclick=()=>{if(!answered)return;idx++;nextQuestion()};
+$('reveal').onclick=()=>{if(!current||answered)return;answered=true;clearMarks();answerMarker=L.marker([current.lat,current.lon]).addTo(map).bindPopup('正解：'+current.name).openPopup();$('feedback').textContent='正解は「'+current.name+'」です。';$('feedback').style.background='#fff1cc';$('next').disabled=false;if(mode==='map'&&clickHandler)map.off('click',clickHandler);updateStats()};
+function finish(){clearMarks();if(clickHandler)map.off('click',clickHandler);$('question').textContent='クイズ終了！';$('instruction').textContent='おつかれさまでした。';$('choices').innerHTML='';$('feedback').textContent=`結果：${score} / ${order.length} 問正解（${Math.round(score/order.length*100)}%）`;$('feedback').style.background='#dcfce7';$('next').disabled=true;$('count').textContent=`${order.length} / ${order.length}`;$('bar').style.width='100%';}
+setTimeout(()=>map.invalidateSize(),250);
+</script></body></html>
